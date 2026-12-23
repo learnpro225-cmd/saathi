@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#07121a">
+<title>Saathi AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#07121a;color:#e8f4f8;font:16px system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:12px}
+h1{font-size:22px;margin:4px 0;text-align:center}
+#orb{width:110px;height:110px;margin:12px auto;border-radius:50%;background:radial-gradient(circle at 35% 35%,#8ff5e6,#127c8a 55%,#072a38);box-shadow:0 0 30px #1bb8b0}
+#orb.busy{animation:p .8s infinite alternate}
+@keyframes p{to{transform:scale(1.12);box-shadow:0 0 55px #5ff}}
+#chat{height:40vh;overflow-y:auto;border:1px solid #1d3b49;border-radius:12px;padding:8px}
+.m{margin:6px 0;padding:8px 12px;border-radius:12px;width:fit-content;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere}
+.u{background:#14505c;margin-left:auto}.a{background:#122630}
+.row{display:flex;gap:6px;margin-top:8px}
+input,select,button{font:inherit;border-radius:10px;border:1px solid #2a5565;background:#0e2029;color:#fff;padding:10px}
+input,select{flex:1;min-width:0;width:100%}
+button{cursor:pointer;background:#127c8a}
+details{margin-top:12px;border:1px solid #1d3b49;border-radius:12px;padding:10px}
+dialog{background:#0e2029;color:#fff;border:2px solid #1bb8b0;border-radius:14px;max-width:90vw;overflow-wrap:anywhere}
+small{color:#9bb8c4}
+</style>
+</head>
+<body>
+<main>
+<h1>Saathi AI</h1>
+<div id="orb"></div>
+<div id="chat" aria-live="polite"></div>
+<div class="row"><input id="text" placeholder="Likhein ya mic dabayen"><button id="mic" aria-label="Mic">🎤</button><button id="send">Send</button></div>
+<div class="row"><button id="daily">Aaj ki 3 baatein</button><button id="stop">Awaaz band</button></div>
+
+<details>
+<summary>Settings</summary>
+<p><small>Gemini API key (free): aistudio.google.com. Key sirf isi browser mein save hoti hai.</small></p>
+<div class="row"><input id="key" type="password" placeholder="API key"></div>
+<div class="row"><select id="role"><option>Dost</option><option>Mentor</option><option>Assistant</option></select>
+<select id="lang"><option value="ur-PK">Urdu</option><option value="hi-IN">Hindi</option><option value="en-US">English</option></select></div>
+<div class="row"><button id="save">Save</button><button id="mem">Yaadein dekhein</button><button id="wipe">Sab mitayen</button></div>
+</details>
+<p><small>Commands (bina key bhi): "youtube naat", "search mausam", "map Deira", "call 0501234567", "whatsapp 971501234567 salam", "timer 5"</small></p>
+</main>
+
+<dialog id="ask"><p id="q"></p><div class="row"><button id="yes">Haan, ijazat hai</button><button id="no">Nahi</button></div></dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+function load(k,d){try{return JSON.parse(localStorage.getItem('saathi_'+k))??d}catch(e){return d}}
+function store(k,v){try{localStorage.setItem('saathi_'+k,JSON.stringify(v))}catch(e){}}
+let memory=load('memory',[]),history=[],busy=false;
+$('key').value=load('key','');$('role').value=load('role','Dost');$('lang').value=load('lang','ur-PK');
+
+function add(who,t){const d=document.createElement('div');d.className='m '+who;d.textContent=t;$('chat').append(d);$('chat').scrollTop=1e9}
+function say(t){add('a',t);if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=$('lang').value;speechSynthesis.speak(u)}}
+
+const queue=[];
+function permit(question,onYes){queue.push([question,onYes]);if(!$('ask').open)nextAsk()}
+function nextAsk(){
+  if(!queue.length)return;
+  const [question,onYes]=queue.shift();
+  $('q').textContent=question;
+  $('yes').onclick=()=>{$('ask').close();onYes();nextAsk()};
+  $('no').onclick=()=>{$('ask').close();add('a','Theek hai, nahi kiya.');nextAsk()};
+  $('ask').oncancel=()=>setTimeout(nextAsk);
+  $('ask').showModal();
+}
+
+function act(a){
+  if(!a||!a.type||!a.value)return;
+  const v=String(a.value),e=encodeURIComponent,num=v.replace(/[^\d+]/g,'');
+  const web=u=>()=>window.open(u,'_blank','noopener');
+  const list={
+    youtube:['YouTube par dhoondun: '+v,web('https://www.youtube.com/results?search_query='+e(v))],
+    search:['Google par search karun: '+v,web('https://www.google.com/search?q='+e(v))],
+    map:['Map kholun: '+v,web('https://www.google.com/maps/search/?api=1&query='+e(v))],
+    call:['Call screen kholun: '+num,()=>location.href='tel:'+num],
+    whatsapp:['WhatsApp message tayyar karun '+num+' ko: "'+(a.text||'')+'"',web('https://wa.me/'+num.replace('+','')+'?text='+e(a.text||''))],
+    timer:['Timer lagaun: '+v+' minute (page khula rakhein)',()=>{const n=parseFloat(v);if(n>0){add('a','Timer shuru.');setTimeout(()=>{say('Timer khatam!');alert('Timer khatam!')},n*60000)}}]
+  };
+  if(Object.hasOwn(list,a.type))permit(list[a.type][0]+'?',list[a.type][1]);
+}
+
+function local(t){
+  const m=t.trim().match(/^(youtube|search|map|call|timer|whatsapp)\s+(.+)$/i);
+  if(!m)return null;
+  const type=m[1].toLowerCase();
+  if(type==='whatsapp'){const p=m[2].split(' ');return{type,value:p.shift(),text:p.join(' ')}}
+  return{type,value:m[2]};
+}
+
+async function gemini(prompt){
+  const system='Tum Saathi ho, user ke '+$('role').value+'. Jawab '+$('lang').selectedOptions[0].text+' mein, mukhtasar. Yaadein: '+JSON.stringify(memory)+
+  '. Sirf JSON do: {"reply":"","action":null ya {"type":"youtube|search|map|call|whatsapp|timer","value":"","text":""},"remember":null ya "user ki nayi zaroori baat"}. timer value minutes. Action sirf tab jab user khud kahe. Phone number kabhi mat banao.';
+  let last='';
+  for(const model of ['gemini-flash-latest','gemini-3.5-flash-lite']){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+      method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':load('key','')},
+      body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[...history,{role:'user',parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
+    const j=await r.json();
+    if(r.ok){
+      const raw=j.candidates[0].content.parts.map(p=>p.text||'').join('');
+      history.push({role:'user',parts:[{text:prompt}]},{role:'model',parts:[{text:raw}]});
+      history=history.slice(-12);
+      return JSON.parse(raw);
+    }
+    last=j.error?.message||r.status;
+  }
+  throw new Error(last);
+}
+
+async function handle(t){
+  t=t.trim();if(!t||busy)return;
+  add('u',t);$('text').value='';
+  const cmd=local(t);
+  if(cmd)return act(cmd);
+  if(!load('key',''))return say('Baat cheet ke liye Settings mein API key daalein.');
+  busy=true;$('orb').classList.add('busy');
+  try{
+    const o=await gemini(t);
+    say(o.reply||'...');
+    if(o.remember)permit('Ye baat yaad rakhun: "'+o.remember+'"?',()=>{memory.push(o.remember);store('memory',memory)});
+    act(o.action);
+  }catch(e){say('Masla aaya: '+e.message)}
+  busy=false;$('orb').classList.remove('busy');
+}
+
+$('send').onclick=()=>handle($('text').value);
+$('text').onkeydown=e=>{if(e.key==='Enter')handle($('text').value)};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+  if(!SR)return say('Is browser mein mic support nahi. Chrome use karein.');
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  const r=new SR();r.lang=$('lang').value;
+  r.onstart=()=>$('orb').classList.add('busy');
+  r.onend=()=>$('orb').classList.remove('busy');
+  r.onerror=e=>add('a','Mic error: '+e.error);
+  r.onresult=e=>handle(e.results[0][0].transcript);
+  r.start();
+};
+$('daily').onclick=()=>handle('Meri yaadon ke mutabiq aaj ke liye 3 mashware do. Taza khabar ka dawa mat karo.');
+$('stop').onclick=()=>window.speechSynthesis&&speechSynthesis.cancel();
+$('save').onclick=()=>{store('key',$('key').value.trim());store('role',$('role').value);store('lang',$('lang').value);add('a','Save ho gaya.')};
+$('mem').onclick=()=>add('a',memory.length?memory.join('\n'):'Abhi koi yaad nahi.');
+$('wipe').onclick=()=>permit('Saari yaadein aur API key mita dun?',()=>{memory=[];history=[];store('memory',[]);store('key','');$('key').value='';add('a','Mita diya.')});
+add('a','Salam! Main Saathi hoon.');
+</script>
+</body>
+</html>
