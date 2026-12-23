@@ -3,32 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#07121a">
+<meta name="theme-color" content="#030913">
 <title>Saathi AI</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#07121a;color:#e8f4f8;font:16px system-ui,sans-serif}
-main{max-width:720px;margin:auto;padding:12px}
-h1{font-size:22px;margin:4px 0;text-align:center}
-#orb{width:110px;height:110px;margin:12px auto;border-radius:50%;background:radial-gradient(circle at 35% 35%,#8ff5e6,#127c8a 55%,#072a38);box-shadow:0 0 30px #1bb8b0}
-#orb.busy{animation:p .8s infinite alternate}
-@keyframes p{to{transform:scale(1.12);box-shadow:0 0 55px #5ff}}
-#chat{height:40vh;overflow-y:auto;border:1px solid #1d3b49;border-radius:12px;padding:8px}
-.m{margin:6px 0;padding:8px 12px;border-radius:12px;width:fit-content;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere}
-.u{background:#14505c;margin-left:auto}.a{background:#122630}
-.row{display:flex;gap:6px;margin-top:8px}
-input,select,button{font:inherit;border-radius:10px;border:1px solid #2a5565;background:#0e2029;color:#fff;padding:10px}
+:root{--c:#35e0ff;--line:rgba(53,224,255,.28)}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 18%,#0b2a45,#030913 55%,#010308);color:#dff8ff;font:16px system-ui,sans-serif}
+body:before{content:"";position:fixed;top:0;right:0;bottom:0;left:0;pointer-events:none;background:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:40px 40px;opacity:.18}
+main{position:relative;max-width:720px;margin:auto;padding:14px}
+h1{margin:4px 0;text-align:center;font:600 20px ui-monospace,monospace;letter-spacing:.45em;text-transform:uppercase;color:var(--c);text-shadow:0 0 14px var(--c)}
+#orb{width:250px;height:250px;margin:6px auto 0}
+#orb canvas{width:100%;height:100%;display:block}
+#state{text-align:center;font:12px ui-monospace,monospace;letter-spacing:.3em;color:var(--c);margin-bottom:10px}
+#chat{height:32vh;overflow-y:auto;border:1px solid var(--line);border-radius:16px;padding:10px;background:rgba(6,24,40,.65);box-shadow:inset 0 0 30px rgba(53,224,255,.08)}
+.m{margin:7px 0;padding:8px 12px;border-radius:14px;width:fit-content;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line)}
+.u{background:rgba(27,120,190,.45);margin-left:auto}.a{background:rgba(10,45,66,.75)}
+.row{display:flex;gap:7px;margin-top:9px}
+input,select,button{font:inherit;border-radius:12px;border:1px solid var(--line);background:rgba(8,30,48,.9);color:#fff;padding:11px}
 input,select{flex:1;min-width:0;width:100%}
-button{cursor:pointer;background:#127c8a}
-details{margin-top:12px;border:1px solid #1d3b49;border-radius:12px;padding:10px}
-dialog{background:#0e2029;color:#fff;border:2px solid #1bb8b0;border-radius:14px;max-width:90vw;overflow-wrap:anywhere}
-small{color:#9bb8c4}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--c)}
+button{cursor:pointer;background:linear-gradient(180deg,#0e5f86,#083352)}
+button:active{box-shadow:0 0 16px var(--c)}
+#mic{border-radius:50%;width:48px;flex:none;box-shadow:0 0 12px rgba(53,224,255,.6)}
+#daily,#stop{flex:1}
+details{margin-top:12px;border:1px solid var(--line);border-radius:14px;padding:11px;background:rgba(6,24,40,.65)}
+dialog{background:#061826;color:#fff;border:1px solid var(--c);border-radius:16px;max-width:90vw;overflow-wrap:anywhere;box-shadow:0 0 35px rgba(53,224,255,.45)}
+dialog::backdrop{background:rgba(0,5,12,.75)}
+small{color:#8fbfd0}
 </style>
 </head>
 <body>
 <main>
 <h1>Saathi AI</h1>
-<div id="orb"></div>
+<div id="orb" aria-hidden="true"><canvas></canvas></div>
+<div id="state">STANDBY</div>
 <div id="chat" aria-live="polite"></div>
 <div class="row"><input id="text" placeholder="Likhein ya mic dabayen"><button id="mic" aria-label="Mic">🎤</button><button id="send">Send</button></div>
 <div class="row"><button id="daily">Aaj ki 3 baatein</button><button id="stop">Awaaz band</button></div>
@@ -146,6 +154,41 @@ $('save').onclick=()=>{store('key',$('key').value.trim());store('role',$('role')
 $('mem').onclick=()=>add('a',memory.length?memory.join('\n'):'Abhi koi yaad nahi.');
 $('wipe').onclick=()=>permit('Saari yaadein aur API key mita dun?',()=>{memory=[];history=[];store('memory',[]);store('key','');$('key').value='';add('a','Mita diya.')});
 add('a','Salam! Main Saathi hoon.');
+// holographic core
+const cv=$('orb').firstChild,g=cv.getContext('2d');
+cv.width=cv.height=500;
+const dots=[];for(let i=0;i<260;i++){const y=1-2*(i+.5)/260,r=Math.sqrt(1-y*y),a=i*2.39996;dots.push([Math.cos(a)*r,y,Math.sin(a)*r])}
+let time=0,energy=0;
+function draw(){
+  const speaking=window.speechSynthesis&&speechSynthesis.speaking;
+  const mode=$('orb').classList.contains('busy')?(busy?'think':'listen'):speaking?'speak':'idle';
+  const color={idle:'53,224,255',listen:'80,255,170',think:'255,190,70',speak:'170,130,255'}[mode];
+  const label={idle:'STANDBY',listen:'SUN RAHA HOON',think:'SOCH RAHA HOON',speak:'BOL RAHA HOON'}[mode];
+  if($('state').textContent!==label){$('state').textContent=label;$('state').style.color='rgb('+color+')'}
+  energy+=((mode==='idle'?0:1)-energy)*.08;
+  time+=.008+energy*.022;
+  g.clearRect(0,0,500,500);g.save();g.translate(250,250);
+  const glow=g.createRadialGradient(0,0,5,0,0,170);
+  glow.addColorStop(0,'rgba('+color+','+(.45+energy*.25)+')');glow.addColorStop(1,'rgba('+color+',0)');
+  g.fillStyle=glow;g.fillRect(-250,-250,500,500);
+  const size=135*(1+energy*.07*Math.sin(time*9));
+  for(const [x,y,z] of dots){
+    const X=x*Math.cos(time)+z*Math.sin(time),Z=z*Math.cos(time)-x*Math.sin(time);
+    g.fillStyle='rgba('+color+','+(.2+(Z+1)*.4)+')';
+    g.beginPath();g.arc(X*size,y*size,1.4+(Z+1)*1.2,0,7);g.fill();
+  }
+  [[175,1,4,2],[200,-.6,2,3],[225,.35,7,4]].forEach(([r,speed,width,parts])=>{
+    g.strokeStyle='rgba('+color+',.75)';g.lineWidth=width;
+    for(let i=0;i<parts;i++){const a=time*speed*2+i*6.283/parts;g.beginPath();g.arc(0,0,r,a,a+4.2/parts);g.stroke()}
+  });
+  for(let i=0;i<72;i++){
+    const a=i*6.283/72,len=6+energy*14*Math.abs(Math.sin(time*7+i*.7));
+    g.strokeStyle='rgba('+color+',.45)';g.lineWidth=2;g.beginPath();
+    g.moveTo(Math.cos(a)*152,Math.sin(a)*152);g.lineTo(Math.cos(a)*(152+len),Math.sin(a)*(152+len));g.stroke();
+  }
+  g.restore();requestAnimationFrame(draw);
+}
+draw();
 </script>
 </body>
 </html>
